@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>籃球大賽：極限影分身 (亮色超帥特效版)</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background-color: #f0f2f5; /* 網頁背景改為明亮淺灰色 */
+            font-family: "Microsoft JhengHei", sans-serif;
+            overflow: hidden;
+        }
+        canvas {
+            background-color: #ffffff; /* 畫布改為純白 */
+            box-shadow: 0 15px 40px rgba(0, 0, 0, 0.08);
+            border: 4px solid #334155; /* 深鐵灰高質感邊框 */
+            max-width: 95vw;
+            max-height: 95vh;
+            cursor: crosshair;
+        }
+    </style>
+</head>
+<body>
+
+<canvas id="gameCanvas" width="800" height="600"></canvas>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // 基礎參數
+    const gravity = 0.55;
+    const bounce = 0.75; 
+    let score = 0;
+    
+    // 倒數計時
+    let gameTime = 60;
+    let isGameOver = false;
+    let timerInterval = null;
+
+    // --- 各類特效管理陣列 ---
+    let goalTexts = [];
+    let particles = [];      
+    let trailParticles = []; 
+    let wallWaves = [];      
+
+    // 畫面震動參數
+    let shakeTimer = 0;
+    let shakeIntensity = 0;
+
+    // 籃框屬性
+    let hoop = {
+        x: 330,
+        y: 220, 
+        width: 140,
+        boardWidth: 190,
+        speed: 3
+    };
+
+    // 籃球陣列
+    let balls = [];
+    
+    // 初始生成第一顆球
+    createNewBall(400, 520);
+
+    let startMouse = { x: 0, y: 0 };
+    let currentMouse = { x: 0, y: 0 };
+
+    function createNewBall(x, y, vx = 0, vy = 0, isShooting = false, jumpCount = 0, hasSplit = false) {
+        return {
+            x: x,
+            y: y,
+            vx: vx,
+            vy: vy,
+            radius: 22,
+            isShooting: isShooting,
+            isDragging: false,
+            jumpCount: jumpCount,       
+            maxJumps: 3,
+            hasSplit: hasSplit 
+        };
+    }
+
+    // 計時器
+    function startTimer() {
+        if (timerInterval) clearInterval(timerInterval);
+        timerInterval = setInterval(() => {
+            if (gameTime > 0) {
+                gameTime--;
+            } else {
+                isGameOver = true;
+                clearInterval(timerInterval); 
+            }
+        }, 1000);
+    }
+
+    function restartGame() {
+        score = 0;
+        gameTime = 60;
+        isGameOver = false;
+        hoop.speed = 3; 
+        goalTexts = []; 
+        particles = []; 
+        trailParticles = [];
+        wallWaves = [];
+        balls = [createNewBall(400, 520)]; 
+        startTimer(); 
+    }
+
+    startTimer();
+
+    window.addEventListener('contextmenu', e => e.preventDefault());
+
+    // 空白鍵跳躍
+    window.addEventListener('keydown', (e) => {
+        if (isGameOver) return;
+        if (e.code === 'Space') {
+            balls.forEach(ball => {
+                if (ball.isShooting && ball.jumpCount < ball.maxJumps) {
+                    ball.vy = -10; 
+                    ball.jumpCount++; 
+                    
+                    // 跳躍粒子
+                    for (let i = 0; i < 5; i++) {
+                        particles.push({
+                            x: ball.x, y: ball.y + ball.radius,
+                            vx: (Math.random() - 0.5) * 4, vy: 2 + Math.random() * 3,
+                            radius: 3 + Math.random() * 3, alpha: 1,
+                            color: "#00a8ff", decay: 0.05, gravity: 0.05
+                        });
+                    }
+
+                    ball.radius = 26; 
+                    setTimeout(() => ball.radius = 22, 100);
+                }
+            });
+        }
+    });
+
+    // 滑鼠監聽
+    canvas.addEventListener('mousedown', (e) => {
+        if (isGameOver) {
+            restartGame();
+            return;
+        }
+        const rect = canvas.getBoundingClientRect();
+        const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
+        const my = (e.clientY - rect.top) * (canvas.height / rect.height);
+
+        // 右鍵分裂
+        if (e.button === 2) {
+            let newBalls = [];
+            let hasSplitTriggered = false;
+
+            balls.forEach(ball => {
+                if (ball.isShooting && !ball.hasSplit) {
+                    hasSplitTriggered = true;
+                    let ballA = createNewBall(ball.x - 12, ball.y, ball.vx - 2.5, ball.vy - 1, true, ball.jumpCount, true);
+                    let ballB = createNewBall(ball.x + 12, ball.y, ball.vx + 2.5, ball.vy - 1, true, ball.jumpCount, true);
+                    newBalls.push(ballA, ballB);
+
+                    // 分裂粉紅量子特效
+                    for (let i = 0; i < 10; i++) {
+                        particles.push({
+                            x: ball.x, y: ball.y,
+                            vx: (Math.random() - 0.5) * 8, vy: (Math.random() - 0.5) * 8,
+                            radius: 2 + Math.random() * 4, alpha: 1,
+                            color: "#e84393", decay: 0.03, gravity: 0
+                        });
+                    }
+                } else {
+                    newBalls.push(ball);
+                }
+            });
+
+            if (hasSplitTriggered) {
+                balls = newBalls;
+                triggerShake(8, 6); 
+            }
+            return;
+        }
+
+        // 左鍵蓄力
+        if (e.button === 0) {
+            balls.forEach(ball => {
+                if (ball.isShooting) return;
+                const dist = Math.hypot(mx - ball.x, my - ball.y);
+                if (dist < ball.radius * 2.5) {
+                    ball.isDragging = true;
+                    startMouse.x = mx;
+                    startMouse.y = my;
+                }
+            });
+        }
+    });
+
+    canvas.addEventListener('mousemove', (e) => {
+        balls.forEach(ball => {
+            if (ball.isDragging) {
+                const rect = canvas.getBoundingClientRect();
+                currentMouse.x = (e.clientX - rect.left) * (canvas.width / rect.width);
+                currentMouse.y = (e.clientY - rect.top) * (canvas.height / rect.height);
+            }
+        });
+    });
+
+    window.addEventListener('mouseup', (e) => {
+        if (e.button !== 0) return; 
+        balls.forEach(ball => {
+            if (ball.isDragging) {
+                const rect = canvas.getBoundingClientRect();
+                const endX = (e.clientX - rect.left) * (canvas.width / rect.width);
+                const endY = (e.clientY - rect.top) * (canvas.height / rect.height);
+                
+                ball.vx = (startMouse.x - endX) * 0.16;
+                ball.vy = (startMouse.y - endY) * 0.22;
+                if (ball.vy < -28) ball.vy = -28; 
+
+                ball.isShooting = true;
+                ball.isDragging = false;
+            }
+        });
+    });
+
+    function triggerShake(duration, intensity) {
+        shakeTimer = duration;
+        shakeIntensity = intensity;
+    }
+
+    // 牆壁打擊反饋
+    function triggerWallImpact(type, hitX, hitY) {
+        triggerShake(6, 4);
+
+        wallWaves.push({
+            type: type, 
+            x: hitX,
+            y: hitY,
+            size: 10,
+            maxSize: 120,
+            alpha: 1.0
+        });
+
+        // 爆裂火花粒子 (高飽和橘紅、黃色)
+        for (let i = 0; i < 12; i++) {
+            let angle;
+            if (type === 'left') angle = (Math.random() - 0.5) * Math.PI * 0.6; 
+            else if (type === 'right') angle = Math.PI + (Math.random() - 0.5) * Math.PI * 0.6; 
+            else angle = Math.PI * 0.5 + (Math.random() - 0.5) * Math.PI * 0.6; 
+
+            let speed = 3 + Math.random() * 6;
+            particles.push({
+                x: hitX,
+                y: hitY,
+                vx: Math.cos(angle) * speed,
+                vy: Math.sin(angle) * speed,
+                radius: 2 + Math.random() * 4,
+                alpha: 1.0,
+                color: Math.random() > 0.4 ? "#ff5252" : "#f1c40f", 
+                decay: 0.02 + Math.random() * 0.02,
+                gravity: 0.15 
+            });
+        }
+    }
+
+    // 進籃特效
+    function triggerGoalEffect(x, y) {
+        triggerShake(12, 8); 
+        goalTexts.push({ x: x, y: y - 20, alpha: 1.0, yVelocity: -1.5 });
+        for (let i = 0; i < 16; i++) {
+            let angle = Math.PI * 0.2 + Math.random() * Math.PI * 0.6; 
+            let speed = 3 + Math.random() * 6;
+            particles.push({
+                x: x, y: y + 10,
+                vx: Math.cos(angle) * speed * (Math.random() > 0.5 ? 1 : -1),
+                vy: Math.sin(angle) * speed,
+                radius: 3 + Math.random() * 4,
+                alpha: 1.0,
+                color: Math.random() > 0.4 ? "#0984e3" : "#2ecc71", 
+                decay: 0.02,
+                gravity: 0.1
+            });
+        }
+    }
+
+    function update() {
+        if (isGameOver) return; 
+
+        hoop.x += hoop.speed;
+        if (hoop.x <= 0 || hoop.x >= canvas.width - hoop.width) {
+            hoop.speed *= -1;
+        }
+
+        // 更新進籃文字
+        for (let i = goalTexts.length - 1; i >= 0; i--) {
+            goalTexts[i].y += goalTexts[i].yVelocity;
+            goalTexts[i].alpha -= 0.02;
+            if (goalTexts[i].alpha <= 0) goalTexts.splice(i, 1);
+        }
+
+        // 更新通用粒子
+        for (let i = particles.length - 1; i >= 0; i--) {
+            let p = particles[i];
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vy += p.gravity; 
+            p.alpha -= p.decay;
+            if (p.alpha <= 0) particles.splice(i, 1);
+        }
+
+        // 更新球體拖尾粒子
+        for (let i = trailParticles.length - 1; i >= 0; i--) {
+            trailParticles[i].radius *= 0.92;
+            trailParticles[i].alpha -= 0.03;
+            if (trailParticles[i].alpha <= 0 || trailParticles[i].radius < 0.5) {
+                trailParticles.splice(i, 1);
+            }
+        }
+
+        // 更新邊框衝擊波
+        for (let i = wallWaves.length - 1; i >= 0; i--) {
+            let w = wallWaves[i];
+            w.size += 5;
+            w.alpha -= 0.03;
+            if (w.alpha <= 0 || w.size >= w.maxSize) {
+                wallWaves.splice(i, 1);
+            }
+        }
+
+        if (shakeTimer > 0) shakeTimer--;
+
+        // 籃球物理更新
+        for (let i = balls.length - 1; i >= 0; i--) {
+            let ball = balls[i];
+
+            if (ball.isShooting) {
+                ball.vy += gravity;
+                ball.x += ball.vx;
+                ball.y += ball.vy;
+
+                // 亮色系淡淡的拖尾軌跡
+                if (Math.random() > 0.3) {
+                    trailParticles.push({
+                        x: ball.x, y: ball.y,
+                        radius: ball.radius * 0.8, alpha: 0.4,
+                        color: ball.hasSplit ? "rgba(232,67,147,0.25)" : "rgba(255,127,80,0.25)"
+                    });
+                }
+
+                // 右牆反彈
+                if (ball.x + ball.radius > canvas.width) {
+                    ball.x = canvas.width - ball.radius;
+                    ball.vx *= -bounce;
+                    triggerWallImpact('right', canvas.width, ball.y);
+                } 
+                // 左牆反彈
+                else if (ball.x - ball.radius < 0) {
+                    ball.x = ball.radius;
+                    ball.vx *= -bounce;
+                    triggerWallImpact('left', 0, ball.y);
+                }
+
+                // 頂部天花板反彈
+                if (ball.y - ball.radius < 0) {
+                    ball.y = ball.radius;
+                    ball.vy *= -bounce;
+                    triggerWallImpact('top', ball.x, 0);
+                }
+
+                // 進球判定
+                if (ball.vy > 0 && 
+                    ball.y > hoop.y && ball.y < hoop.y + 25 &&
+                    ball.x > hoop.x && ball.x < hoop.x + hoop.width) {
+                    
+                    score++;
+                    triggerGoalEffect(hoop.x + hoop.width / 2, hoop.y);
+                    if (score % 2 === 0) hoop.speed *= 1.2; 
+                    balls.splice(i, 1);
+                    continue;
+                }
+
+                if (ball.y > canvas.height + 50) {
+                    balls.splice(i, 1);
+                    continue;
+                }
+            }
+        }
+
+        if (balls.length === 0) {
+            balls.push(createNewBall(400, 520));
+        }
+    }
+
+    function draw() {
+        ctx.save();
+        
+        // 實作畫面震動
+        if (shakeTimer > 0) {
+            let dx = (Math.random() - 0.5) * shakeIntensity;
+            let dy = (Math.random() - 0.5) * shakeIntensity;
+            ctx.translate(dx, dy);
+        }
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#ffffff"; // 畫布純白背景
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // 繪製背景裝飾線 (淺明亮藍)
+        ctx.strokeStyle = "rgba(0, 168, 255, 0.04)";
+        ctx.lineWidth = 2;
+        for (let i = 50; i < canvas.width; i += 50) {
+            ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, canvas.height); ctx.stroke();
+        }
+
+        // 繪製邊框衝擊波 (漸層波紋)
+        wallWaves.forEach(w => {
+            ctx.save();
+            ctx.globalAlpha = w.alpha;
+            let grad;
+            if (w.type === 'left') {
+                grad = ctx.createLinearGradient(0, w.y - w.size, 20, w.y + w.size);
+                grad.addColorStop(0, "rgba(255,82,82,0)");
+                grad.addColorStop(0.5, "rgba(255,82,82,0.6)");
+                grad.addColorStop(1, "rgba(255,82,82,0)");
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, w.y - w.size, 16, w.size * 2);
+            } else if (w.type === 'right') {
+                grad = ctx.createLinearGradient(canvas.width, w.y - w.size, canvas.width - 20, w.y + w.size);
+                grad.addColorStop(0, "rgba(255,82,82,0)");
+                grad.addColorStop(0.5, "rgba(255,82,82,0.6)");
+                grad.addColorStop(1, "rgba(255,82,82,0)");
+                ctx.fillStyle = grad;
+                ctx.fillRect(canvas.width - 16, w.y - w.size, 16, w.size * 2);
+            } else if (w.type === 'top') {
+                grad = ctx.createLinearGradient(w.x - w.size, 0, w.x + w.size, 20);
+                grad.addColorStop(0, "rgba(241,196,15,0)");
+                grad.addColorStop(0.5, "rgba(241,196,15,0.6)");
+                grad.addColorStop(1, "rgba(241,196,15,0)");
+                ctx.fillStyle = grad;
+                ctx.fillRect(w.x - w.size, 0, w.size * 2, 16);
+            }
+            ctx.restore();
+        });
+
+        // 繪製拖尾粒子
+        trailParticles.forEach(tp => {
+            ctx.save();
+            ctx.globalAlpha = tp.alpha;
+            ctx.fillStyle = tp.color;
+            ctx.beginPath();
+            ctx.arc(tp.x, tp.y, tp.radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        });
+
+        // 繪製通用爆裂火花粒子
+        particles.forEach(p => {
+            ctx.save();
+            ctx.globalAlpha = p.alpha;
+            ctx.fillStyle = p.color;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        });
+
+        // 繪製 UI 文字 (高對比深藍色 #1e293b)
+        ctx.fillStyle = "#1e293b";
+        ctx.font = "bold 28px Arial";
+        ctx.textAlign = "left";
+        ctx.fillText(`SCORE: ${score}`, 30, 50);
+
+        ctx.font = "bold 20px Arial";
+        ctx.fillStyle = "#e84393"; // 標誌性粉紅技能字
+        ctx.fillText(`影分身技能: 無限右鍵複寫`, 30, 85);
+
+        // 繪製時間
+        ctx.textAlign = "right";
+        ctx.font = "bold 28px Arial";
+        ctx.fillStyle = gameTime <= 10 ? "#d63031" : "#0984e3"; 
+        ctx.fillText(`TIME: ${gameTime}s`, canvas.width - 30, 50);
+
+        // 籃板與籃框 (質感淺灰藍風格)
+        ctx.fillStyle = "#f1f5f9";
+        ctx.fillRect(hoop.x - 25, hoop.y - 100, hoop.boardWidth, 110);
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.lineWidth = 4;
+        ctx.strokeRect(hoop.x - 25, hoop.y - 100, hoop.boardWidth, 110);
+        ctx.strokeStyle = "#e84393";
+        ctx.strokeRect(hoop.x + 20, hoop.y - 60, hoop.width - 40, 50);
+
+        ctx.fillStyle = "#ff4757";
+        ctx.fillRect(hoop.x, hoop.y, hoop.width, 15);
+
+        // 繪製進球 GOAL 字樣
+        goalTexts.forEach(t => {
+            ctx.save();
+            ctx.globalAlpha = t.alpha;
+            ctx.fillStyle = "#0984e3";
+            ctx.font = "bold 38px Impact";
+            ctx.textAlign = "center";
+            ctx.fillText("COOL GOAL !!", t.x, t.y);
+            ctx.restore();
+        });
+
+        // 繪製投籃瞄準指示線
+        balls.forEach(ball => {
+            if (ball.isDragging && !isGameOver) {
+                ctx.beginPath();
+                ctx.moveTo(ball.x, ball.y);
+                ctx.lineTo(ball.x + (startMouse.x - currentMouse.x), ball.y + (startMouse.y - currentMouse.y));
+                ctx.strokeStyle = "#e84393";
+                ctx.lineWidth = 3;
+                ctx.stroke();
+            }
+
+            // 繪製炫彩籃球
+            ctx.beginPath();
+            ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+            const grad = ctx.createRadialGradient(ball.x-5, ball.y-5, 2, ball.x, ball.y, ball.radius);
+            grad.addColorStop(0, ball.hasSplit ? "#ff7675" : "#ff9f43");
+            grad.addColorStop(1, ball.hasSplit ? "#d63031" : "#ff4757");
+            ctx.fillStyle = grad;
+            ctx.fill();
+            ctx.strokeStyle = "#2d3436";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        });
+
+        // 底部操控提示字
+        if (!isGameOver) {
+            ctx.textAlign = "center";
+            ctx.font = "bold 16px Arial";
+            let canSplitAnyBall = balls.some(b => b.isShooting && !b.hasSplit);
+            let anyBallShooting = balls.some(b => b.isShooting);
+            
+            if (anyBallShooting) {
+                ctx.fillStyle = "#0984e3";
+                ctx.fillText("【 空白鍵 】全體空中爆發推進 (剩餘跳躍次數限制)", canvas.width / 2, canvas.height - 45);
+                if (canSplitAnyBall) {
+                    ctx.fillStyle = "#e84393";
+                    ctx.fillText("【 滑鼠右鍵 】施展影分身之術 (每顆球限定複製一次)！", canvas.width / 2, canvas.height - 20);
+                } else {
+                    ctx.fillStyle = "#64748b";
+                    ctx.fillText("（當前空中的球均已分身，等待下次投籃重置）", canvas.width / 2, canvas.height - 20);
+                }
+            } else {
+                ctx.fillStyle = "#64748b";
+                ctx.fillText("拖曳畫面上的蓄力球向後拉動投籃", canvas.width / 2, canvas.height - 45);
+                ctx.fillStyle = "#ff9f43";
+                ctx.fillText("釋放技能吧！撞擊牆壁會引發邊框亮色大衝擊波！", canvas.width / 2, canvas.height - 20);
+            }
+        }
+
+        // --- 結束畫面 ---
+        if (isGameOver) {
+            ctx.fillStyle = "rgba(255, 255, 255, 0.9)"; // 結束畫面改為高透光質感白
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.fillStyle = "#d63031";
+            ctx.font = "bold 65px Impact";
+            ctx.textAlign = "center";
+            ctx.fillText("GAME OVER", canvas.width / 2, canvas.height / 2 - 40);
+
+            ctx.fillStyle = "#2d3436";
+            ctx.font = "bold 32px Arial";
+            ctx.fillText(`FINAL SCORE: ${score}`, canvas.width / 2, canvas.height / 2 + 20);
+
+            ctx.fillStyle = "#10ac84";
+            ctx.font = "bold 22px Arial";
+            ctx.fillText("【 點擊任意處重返戰場 】", canvas.width / 2, canvas.height / 2 + 90);
+        }
+
+        ctx.restore(); 
+    }
+
+    function gameLoop() {
+        update();
+        draw();
+        requestAnimationFrame(gameLoop);
+    }
+
+    gameLoop();
+</script>
+</body>
+</html>
